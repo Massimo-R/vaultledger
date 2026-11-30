@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vaultledger
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Initialize Schema
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d vaultledger -f init.sql
+
+      - name: Run Race Detector & 1,000 Parallel Transfers Test
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/vaultledger?sslmode=disable
+        run: go mod tidy && go test -race -v ./...
+
+      - name: Verify Docker Image Build
+        run: docker build -t vaultledger:ci .
